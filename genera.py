@@ -20,6 +20,7 @@ import urllib.request
 FONTE = 'https://raw.githubusercontent.com/Fribb/anime-lists/master/anime-list-full.json'
 FONTE_FILM = 'https://github.com/anibridge/anibridge-mappings/releases/download/v3/mappings.min.json'
 USCITA = 'anime_ids.json'
+AGGIUNTE = 'aggiunte.json'   # id trovati su TMDB per titolo e data di uscita, e id che TMDB ha cancellato
 MINIMO_SERIE = 3000   # sotto questa soglia la fonte e considerata rotta e il file non viene toccato
 MINIMO_FILM = 2000    # lo stesso per i film: senza AniBridge sono circa 1350
 TIPI_FILM = ('MOVIE', 'SPECIAL', 'OVA', 'ONA')
@@ -61,7 +62,25 @@ def _film(collegamenti, anilist, mal):
     return trovati.pop() if len(trovati) == 1 else None
 
 
-def genera(voci, collegamenti):
+def _aggiungi(tv, film, aggiunte):
+    # le fonti comandano: si aggiunge solo cio che non hanno. Prima si tolgono gli id che su TMDB non esistono piu
+    spariti = aggiunte.get('spariti') or {}
+    for elenco, chiave in ((tv, 'tv'), (film, 'film')):
+        for numero in spariti.get(chiave) or []:
+            elenco.pop(str(numero), None)
+    anilist = set(v[1] for e in tv.values() for v in e) | set(v[0] for e in film.values() for v in e)
+    mal = set(v[2] for e in tv.values() for v in e) | set(v[1] for e in film.values() for v in e)
+    for x in aggiunte.get('voci') or []:
+        a, m = x.get('anilist') or None, x.get('mal') or None
+        if (a and a in anilist) or (m and m in mal):
+            continue
+        if x.get('film'):
+            film.setdefault(str(x['film']), []).append([a, m])
+        else:
+            tv.setdefault(str(x['tv']), []).append([x.get('stagione'), a, m, x.get('scarto') or 0, x.get('tipo') or ''])
+
+
+def genera(voci, collegamenti, aggiunte=None):
     tv, film = {}, {}
     for x in voci:
         anilist, mal = x.get('anilist_id'), x.get('mal_id')
@@ -83,8 +102,17 @@ def genera(voci, collegamenti):
         for t in titoli or []:
             if isinstance(t, int):
                 film.setdefault(str(t), []).append([anilist or None, mal or None])
+    _aggiungi(tv, film, aggiunte or {})
+    # speciali (stagione 0): lo scarto delle fonti segue un altro sito, vale quello controllato con la data di uscita.
+    # null: su TMDB non c'e una puntata sicura, restano i titoli del sito
+    scarti = (aggiunte or {}).get('scarti') or {}
     for elenco in tv.values():
-        elenco.sort(key=lambda r: (r[0] if r[0] is not None else 999, r[3], r[1] or 0))
+        for r in elenco:
+            chiave = 'a%s' % r[1] if r[1] else 'm%s' % r[2]
+            if r[0] == 0 and chiave in scarti:
+                r[3] = scarti[chiave]
+    for elenco in tv.values():
+        elenco.sort(key=lambda r: (r[0] if r[0] is not None else 999, r[3] or 0, r[1] or 0))
     for elenco in film.values():
         elenco.sort(key=lambda r: (r[0] or 0, r[1] or 0))
     return {'v': 1,
@@ -94,7 +122,7 @@ def genera(voci, collegamenti):
 
 def main():
     voci = _leggi(sys.argv[1] if len(sys.argv) > 1 else None)
-    tabella = genera(voci, _leggi(sys.argv[2] if len(sys.argv) > 2 else None, FONTE_FILM))
+    tabella = genera(voci, _leggi(sys.argv[2] if len(sys.argv) > 2 else None, FONTE_FILM), _leggi(AGGIUNTE))
     if len(tabella['tv']) < MINIMO_SERIE or len(tabella['film']) < MINIMO_FILM:
         print('Fonte incompleta: %d serie e %d film, file non aggiornato' % (len(tabella['tv']), len(tabella['film'])))
         return 1
