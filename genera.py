@@ -1,6 +1,7 @@
 # -*- coding: utf-8 -*-
 # Genera anime_ids.json: tabella ridotta da id TMDB a id AniList e MyAnimeList.
-# Fonte: https://github.com/Fribb/anime-lists (anime-list-full.json).
+# Fonti: https://github.com/Fribb/anime-lists (anime-list-full.json) e, per i film che li mancano,
+#        https://github.com/anibridge/anibridge-mappings (mappings.min.json, licenza MIT).
 #
 # Formato del file generato:
 #   {"v": 1,
@@ -10,22 +11,35 @@
 #   (esempio: stagione 3, scarto 12: il 3x13 di TMDB e l'episodio 1 di quella scheda).
 # Valori mancanti: null.
 #
-# Uso: python3 genera.py [file sorgente locale]   (senza argomenti scarica la fonte)
+# Uso: python3 genera.py [file Fribb locale] [file AniBridge locale]   (senza argomenti scarica le fonti)
 
 import json
 import sys
 import urllib.request
 
 FONTE = 'https://raw.githubusercontent.com/Fribb/anime-lists/master/anime-list-full.json'
+FONTE_FILM = 'https://github.com/anibridge/anibridge-mappings/releases/download/v3/mappings.min.json'
 USCITA = 'anime_ids.json'
 MINIMO_SERIE = 3000   # sotto questa soglia la fonte e considerata rotta e il file non viene toccato
+MINIMO_FILM = 2000    # lo stesso per i film: senza AniBridge sono circa 1350
+TIPI_FILM = ('MOVIE', 'SPECIAL', 'OVA', 'ONA')
+# film che le fonti non hanno o abbinano male, controllati a mano: id MyAnimeList -> id film TMDB
+CORREZIONI = {
+    1094: 1051942,    # One Piece - Avventura nell'ombelico dell'oceano
+    1237: 693356,     # One Piece - Un tesoro grande un sogno
+    1238: 364728,     # One Piece - L'ultima esibizione
+    2020: 364982,     # One Piece - Le avventure del detective Cappello di Paglia
+    2969: 13981,      # Appleseed Ex Machina
+    7536: 187795,     # Armored Troopers VOTOMS: Pailsen Files - Il Film
+    13709: 1644970,   # Afro Samurai, il film
+}
 
 
-def _leggi(percorso=None):
+def _leggi(percorso=None, fonte=FONTE):
     if percorso:
         with open(percorso, encoding='utf-8') as f:
             return json.load(f)
-    with urllib.request.urlopen(FONTE, timeout=120) as r:
+    with urllib.request.urlopen(fonte, timeout=120) as r:
         return json.loads(r.read().decode('utf-8'))
 
 
@@ -35,7 +49,19 @@ def _numero(valore, chiave='tmdb'):
     return valore if isinstance(valore, int) else None
 
 
-def genera(voci):
+def _film(collegamenti, anilist, mal):
+    # id del film TMDB: dalle correzioni, oppure da AniBridge se ne indica uno e uno solo
+    if mal in CORREZIONI:
+        return CORREZIONI[mal]
+    trovati = set()
+    for chiave in ('mal:%s' % mal, 'anilist:%s' % anilist):
+        for destinazione in collegamenti.get(chiave) or {}:
+            if destinazione.startswith('tmdb_movie:'):
+                trovati.add(int(destinazione.split(':')[1]))
+    return trovati.pop() if len(trovati) == 1 else None
+
+
+def genera(voci, collegamenti):
     tv, film = {}, {}
     for x in voci:
         anilist, mal = x.get('anilist_id'), x.get('mal_id')
@@ -43,7 +69,7 @@ def genera(voci):
             continue
         tmdb = x.get('themoviedb_id')
         if not isinstance(tmdb, dict):
-            continue
+            tmdb = {}
         serie = tmdb.get('tv')
         if isinstance(serie, int):
             tv.setdefault(str(serie), []).append(
@@ -52,6 +78,8 @@ def genera(voci):
         titoli = tmdb.get('movie')
         if isinstance(titoli, int):
             titoli = [titoli]
+        if not titoli and x.get('type') in TIPI_FILM:
+            titoli = [_film(collegamenti, anilist, mal)]
         for t in titoli or []:
             if isinstance(t, int):
                 film.setdefault(str(t), []).append([anilist or None, mal or None])
@@ -66,9 +94,9 @@ def genera(voci):
 
 def main():
     voci = _leggi(sys.argv[1] if len(sys.argv) > 1 else None)
-    tabella = genera(voci)
-    if len(tabella['tv']) < MINIMO_SERIE:
-        print('Fonte incompleta: solo %d serie, file non aggiornato' % len(tabella['tv']))
+    tabella = genera(voci, _leggi(sys.argv[2] if len(sys.argv) > 2 else None, FONTE_FILM))
+    if len(tabella['tv']) < MINIMO_SERIE or len(tabella['film']) < MINIMO_FILM:
+        print('Fonte incompleta: %d serie e %d film, file non aggiornato' % (len(tabella['tv']), len(tabella['film'])))
         return 1
     with open(USCITA, 'w', encoding='utf-8') as f:
         json.dump(tabella, f, separators=(',', ':'))

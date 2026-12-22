@@ -4,7 +4,8 @@ Tabella ridotta che collega gli id TMDB agli id AniList e MyAnimeList, con stagi
 Serve a trovare un anime per id nei siti che usano AniList e MyAnimeList, partendo da una serie o da un film di TMDB.
 
 Il file `anime_ids.json` viene rigenerato ogni giorno da una GitHub Action a partire da
-[Fribb/anime-lists](https://github.com/Fribb/anime-lists).
+[Fribb/anime-lists](https://github.com/Fribb/anime-lists) e, per i film che li mancano, da
+[anibridge/anibridge-mappings](https://github.com/anibridge/anibridge-mappings) (licenza MIT).
 
 ## Formato
 
